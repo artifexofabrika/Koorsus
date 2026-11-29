@@ -33,8 +33,28 @@ BOTTLES_RE = re.compile(
     r'(\d[\d, ]*\d|\d)\s*(?:good\s+)?(?:bottles?|btl|units?|containers?|cans?|jars?|cases?|parts?|pcs?|pieces?)\b',
     re.IGNORECASE)
 DOWNTIME_RE = re.compile(
-    r'(\d+(?:\.\d+)?)\s*(?:min|minutes?)\s+(?:of\s+)?(?:downtime|down)\s+(?:at|on)?\s*(?:the\s+)?(.+?)(?:,|$)',
+    r'(\d+(?:\.\d+)?)\s*(?:min|minutes?)\s+(?:of\s+)?(?:downtime|down)\b'
+    r'\s*(?:at|on)?\s*(?:the\s+)?(.*?)(?:,|$)',
     re.IGNORECASE)
+
+# A76, agreed 2026-11-29. The bot's own downtime prompt offers "2 min filler jam"
+# as its example and nothing matched it: the pattern above requires the word
+# downtime or down after the minutes. The operator did what he was told and the
+# loss was dropped, and because downtime_asked had already been set the bot did
+# not ask again.
+#
+# This second pattern accepts a reason in place of the keyword, but only when the
+# reason does not begin with a digit. Without that guard the loosening would read
+# the production minutes as a downtime event: "record H5 60 min 9000 units" is
+# one space away from "60 min 9000". Unit words are rejected for the same reason.
+DOWNTIME_REASON_RE = re.compile(
+    r'(\d+(?:\.\d+)?)\s*(?:min|minutes?)\s+(?:of\s+)?(?:at|on)?\s*(?:the\s+)?'
+    r'([^\d\s,][^,]*?)(?:,|$)',
+    re.IGNORECASE)
+
+_UNIT_WORDS = {'unit', 'units', 'case', 'cases', 'container', 'containers',
+               'bottle', 'bottles', 'btl', 'part', 'parts', 'pcs', 'piece',
+               'pieces', 'jar', 'jars', 'can', 'cans'}
 
 
 def _strip_job_and_hour(text):
@@ -87,6 +107,13 @@ def parse_downtime(text):
     text = re.sub(r'(\d+)[oO]', lambda m: m.group(1) + '0', text)
     text = re.sub(r'(\d+)[lLiI]', lambda m: m.group(1) + '1', text)
     m = DOWNTIME_RE.search(text)
+    if not m:
+        m = DOWNTIME_REASON_RE.search(text)
+        if m:
+            _words = m.group(2).strip().split()
+            _first = _words[0].lower().strip('.,;') if _words else ''
+            if _first in _UNIT_WORDS:
+                return []
     if not m: return []
     mins = float(m.group(1))
     rest = m.group(2).strip().rstrip('.,;')
