@@ -189,7 +189,7 @@ def _write_record(conn, s, job, hour, mins, units, scrap, dts, gap_min, user, ra
                        user_id=user['id'] if user else None)
     jh_start = _next_job_hour(conn, job['id'])
     jh_end = jh_start + mins / 60.0
-    shift = s.get('shift') or current_shift_code()
+    shift = s.get('shift') or current_shift_code(conn=conn)
     rate = db.ideal_rate(conn, job['line_id'], job['sku_id'])
     db.write_hour(conn, job, shift, "H" + str(hour), units, mins,
                   user['id'] if user else None, raw_text, jh_start, jh_end,

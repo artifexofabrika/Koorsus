@@ -27,32 +27,81 @@ from datetime import datetime, timedelta
 from . import db
 
 
+# A65, agreed 2026-11-29. These were hardcoded 7/15/23 while the settings table
+# carried shift_1_start through shift_3_end the whole time. app.py was taught to
+# read them on 2026-11-20 (A07) and this file was not, so a plant that changed its
+# shift times watched the web pages follow and the bot not.
+#
+# The codes are bare digits because that is what hourly_runs.shift already holds:
+# all 6,323 rows in the home dataset are '1', '2' or '3'. The bot wrote 'S1',
+# which no shift report can read -- line_report falls back to shift 1 for any
+# non-digit -- so a bot-logged hour would have been filed under shift one
+# whatever time it happened. There is no 'S1' row in the data at all.
 SHIFTS = {
-    'S1': (7, 15),
-    'S2': (15, 23),
-    'S3': (23, 7),
+    '1': ('07:00', '15:00'),
+    '2': ('15:00', '23:00'),
+    '3': ('23:00', '07:00'),
 }
 RESIDUAL_EPSILON = 0.5
 
 
-def current_shift_code(now=None):
+def _hm(value):
+    """'07:00', '7:0' or 7 -> '07:00'. None when it cannot be read."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if ':' not in text:
+        text = text + ':00'
+    hh, _, mm = text.partition(':')
+    try:
+        return '%02d:%02d' % (int(hh), int(mm or 0))
+    except ValueError:
+        return None
+
+
+def _shift_bounds(conn=None):
+    """Start and end per shift code: settings first, the defaults as fallback."""
+    bounds = {}
+    for code, (default_start, default_end) in SHIFTS.items():
+        start = end = None
+        if conn is not None:
+            start = _hm(db.setting(conn, 'shift_%s_start' % code, None))
+            end = _hm(db.setting(conn, 'shift_%s_end' % code, None))
+        bounds[code] = (start or default_start, end or default_end)
+    return bounds
+
+
+def _normalise_code(value):
+    """'3', 'S3', 's3' -> '3'. None when it is not a shift code."""
+    text = str(value or '').strip().upper()
+    if text.startswith('S'):
+        text = text[1:]
+    return text if text in SHIFTS else None
+
+
+def current_shift_code(now=None, conn=None):
     now = now or datetime.now()
-    h = now.hour
-    if 7 <= h < 15:
-        return 'S1'
-    if 15 <= h < 23:
-        return 'S2'
-    return 'S3'
+    hhmm = now.strftime('%H:%M')
+    for code, (start, end) in sorted(_shift_bounds(conn).items()):
+        if start <= end:
+            if start <= hhmm < end:
+                return code
+        else:
+            if hhmm >= start or hhmm < end:
+                return code
+    return '1'
 
 
-def shift_window(shift_code, day):
+def shift_window(shift_code, day, conn=None):
     d = datetime.fromisoformat(day + 'T00:00:00')
-    sh, eh = SHIFTS.get(shift_code, (7, 15))
-    start = d.replace(hour=sh, minute=0, second=0, microsecond=0)
-    if eh > sh:
-        end = d.replace(hour=eh, minute=0, second=0, microsecond=0)
-    else:
-        end = d.replace(hour=eh, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    start_s, end_s = _shift_bounds(conn).get(
+        _normalise_code(shift_code) or '1', ('07:00', '15:00'))
+    sh, sm = [int(x) for x in start_s.split(':')]
+    eh, em = [int(x) for x in end_s.split(':')]
+    start = d.replace(hour=sh, minute=sm, second=0, microsecond=0)
+    end = d.replace(hour=eh, minute=em, second=0, microsecond=0)
+    if end <= start:
+        end += timedelta(days=1)
     return start, end
 
 
@@ -73,7 +122,7 @@ def _format_minutes(m):
 
 
 def compute_reconciliation(conn, line_id, shift_code, day):
-    start, end = shift_window(shift_code, day)
+    start, end = shift_window(shift_code, day, conn)
 
     runs = conn.execute("""
         SELECT r.units_filled, r.scrap_units, r.duration_min, j.sku_id
@@ -201,7 +250,7 @@ def _save(conn, rec, explanation):
 
 def _report(rec, line_name):
     lines = [
-        f"Line {rec['line_id']} ({line_name}) — {rec['shift_code']} reconciliation",
+        f"Line {rec['line_id']} ({line_name}) — S{rec['shift_code']} reconciliation",
         "",
         f"Usable:      {_format_minutes(rec['usable_min'])}",
         f"Actual:      {rec['actual_units']:,} units",
@@ -223,7 +272,7 @@ def _report(rec, line_name):
 
 def h_start_shift(conn, s, text, user):
     line_id = db.derive_line(conn, None, s, user)
-    shift_code = current_shift_code()
+    shift_code = current_shift_code(conn=conn)
     s.set('shift', shift_code)
     s.set('shift_hour', 1)
     s.set('line_id', line_id)
@@ -233,14 +282,19 @@ def h_start_shift(conn, s, text, user):
     return f"Shift {shift_code} started on Line {line_id} ({name}). Hour counter reset to 1."
 
 
-def h_end_shift(conn, s, text, user):
+def h_end_shift(conn, s, text, user, now=None):
     line_id = db.derive_line(conn, None, s, user)
-    shift_code = s.get('shift') or current_shift_code()
-    # Agreed 2026-11-07: stale session values from bot_v2 stored shift codes
-    # as bare digits. Validate and override with the clock's current shift.
-    if shift_code not in ('S1', 'S2', 'S3'):
-        shift_code = current_shift_code()
-    day = datetime.now().strftime('%Y-%m-%d')
+    now = now or datetime.now()
+    shift_code = _normalise_code(s.get('shift')) or current_shift_code(now=now, conn=conn)
+    day = now.strftime('%Y-%m-%d')
+    # A66, agreed 2026-11-29. Ending the night shift at 00:30 used today's date,
+    # so the window was tonight's 23:00 to tomorrow's 07:00 -- entirely in the
+    # future. The query found nothing and reported "No production logged" for a
+    # shift that had just been worked. If this shift's window has not started yet
+    # today, the one being closed began yesterday.
+    start, _end = shift_window(shift_code, day, conn)
+    if start > now:
+        day = (now - timedelta(days=1)).strftime('%Y-%m-%d')
 
     rec = compute_reconciliation(conn, line_id, shift_code, day)
     if rec['run_count'] == 0:
