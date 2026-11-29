@@ -9,8 +9,17 @@ NUMBER_WORDS = {'one':1,'two':2,'three':3,'four':4,'five':5,'six':6,'seven':7,'e
 
 # Job number: WO-2026-001, w0-2026-001, 20-2026-001, work order 2026-001,
 # order 2026-001. Two capture groups: the four-digit run and the three-digit run.
+# A82, agreed 2026-11-29. The tail group was (\d{3}), exactly three digits, and
+# every job number in the home dataset has five: 579 of 579 were truncated to
+# WO-2026-415, which matches no job, so every command that named a job answered
+# "No job found". The two digits left behind were not discarded either: they
+# survived _strip_job_and_hour and merged into the units figure, so
+# "running WO-2026-41564 hour 5, 1000 units" parsed bottles as 641,000.
+#
+# Widened to three or more. A plant that numbers to five digits is not doing
+# anything unusual; the parser was the thing making an assumption.
 JOB_RE = re.compile(
-    r'(?:(?:[wW][oO0])|(?:work\s+order)|(?:order)|\d{2})[\s-]*(\d{4})[\s-]*(\d{3})',
+    r'(?:(?:[wW][oO0])|(?:work\s+order)|(?:order)|\d{2})[\s-]*(\d{4})[\s-]*(\d{3,})',
     re.IGNORECASE)
 HOUR_RE = re.compile(r'\bhour\s*(\d+)\b', re.IGNORECASE)
 HOUR_WORD_RE = re.compile(
