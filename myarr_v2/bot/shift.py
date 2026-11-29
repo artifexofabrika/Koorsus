@@ -112,6 +112,13 @@ def _format_minutes(m):
     m = abs(m)
     h = int(m // 60)
     r = int(round(m % 60))
+    # A84, found by the walk-through test. 479.96 minutes rendered as "7h 60m"
+    # because the remainder rounded up to 60 and nothing carried it. A shift
+    # reconciliation that reads 7h 60m is a number a manager stops trusting,
+    # and the arithmetic behind it was right all along.
+    if r >= 60:
+        h += 1
+        r = 0
     if h == 0:
         s = f"{r} min"
     elif r == 0:
