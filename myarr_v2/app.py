@@ -149,47 +149,60 @@ def _fishbone_text_block(fishbone):
     return {cat: '\n'.join(items) for cat, items in fishbone.items()}
 
 def _compute_trend(conn, exp):
-    baseline = None
-    current = None
-    events = []
-    
-    if exp.get('target_step_name'):
-        baseline = conn.execute("""
-            SELECT AVG(es.actual_min) FROM co_event_steps es
-            JOIN co_steps_v2 s ON s.id = es.step_id
-            JOIN co_events ev ON ev.id = es.event_id
-            WHERE s.step_name = ? AND date(ev.started_at) < ?
-        """, (exp['target_step_name'], exp['start_date'])).fetchone()[0]
-        current = conn.execute("""
-            SELECT AVG(es.actual_min) FROM co_event_steps es
-            JOIN co_steps_v2 s ON s.id = es.step_id
-            JOIN co_events ev ON ev.id = es.event_id
-            WHERE s.step_name = ? AND date(ev.started_at) >= ?
-        """, (exp['target_step_name'], exp['start_date'])).fetchone()[0]
+    """The series behind a PDCA measurement, scoped to the experiment's line.
+
+    A73, agreed 2026-11-29. The step branch matched co_steps_v2 on step_name
+    alone, so an experiment on Line 3 averaged in every other line whose
+    procedure happened to use the same step name. Baseline and current were
+    AVG() across all of them and the series mixed them, with nothing saying
+    which line the number belonged to. That is why the board read as flat and
+    why it showed the same figure whatever line you were thinking about.
+
+    A78: baseline_count is returned now. a3.html has been rendering it all
+    along, so the heading has been reading "Baseline ( events)".
+
+    The shape is the owner's, stated 2026-11-24: the baseline is the last run
+    before the experiment began, not an average of the ones before it; current
+    is the latest run while it has been in effect; and the series in between is
+    what a chart draws.
+    """
+    target_step = exp.get('target_step_name')
+    line_id = exp.get('line_id')
+    start_date = str(exp.get('start_date') or '')[:10]
+
+    if target_step:
         evs = conn.execute("""
             SELECT ev.started_at, es.actual_min, date(ev.started_at) as ev_date
             FROM co_event_steps es
             JOIN co_steps_v2 s ON s.id = es.step_id
             JOIN co_events ev ON ev.id = es.event_id
-            WHERE s.step_name = ? ORDER BY ev.started_at ASC
-        """, (exp['target_step_name'],)).fetchall()
-        events = [{'date': e['ev_date'], 'value': e['actual_min']} for e in evs if e['actual_min'] is not None]
+            WHERE s.step_name = ? AND (? IS NULL OR ev.line_id = ?)
+            ORDER BY ev.started_at ASC
+        """, (target_step, line_id, line_id)).fetchall()
     else:
-        baseline = conn.execute("""
-            SELECT AVG(aggregate_actual_min) FROM co_events
-            WHERE line_id = ? AND date(started_at) < ?
-        """, (exp['line_id'], exp['start_date'])).fetchone()[0]
-        current = conn.execute("""
-            SELECT AVG(aggregate_actual_min) FROM co_events
-            WHERE line_id = ? AND date(started_at) >= ?
-        """, (exp['line_id'], exp['start_date'])).fetchone()[0]
         evs = conn.execute("""
-            SELECT started_at, aggregate_actual_min as actual_min, date(started_at) as ev_date
-            FROM co_events WHERE line_id = ? ORDER BY started_at ASC
-        """, (exp['line_id'],)).fetchall()
-        events = [{'date': e['ev_date'], 'value': e['actual_min']} for e in evs if e['actual_min'] is not None]
-        
-    return {'manual': False, 'baseline': baseline, 'current': current, 'target': exp.get('target_goal_min'), 'events': events}
+            SELECT started_at, aggregate_actual_min as actual_min,
+                   date(started_at) as ev_date
+            FROM co_events
+            WHERE line_id = ?
+            ORDER BY started_at ASC
+        """, (line_id,)).fetchall()
+
+    events = [{'date': e['ev_date'], 'value': e['actual_min']}
+              for e in evs if e['actual_min'] is not None]
+
+    before = [e for e in events if start_date and e['date'] < start_date]
+    after = [e for e in events if start_date and e['date'] >= start_date]
+
+    return {'manual': False,
+            'baseline': before[-1]['value'] if before else None,
+            'baseline_count': len(before),
+            'current': after[-1]['value'] if after else None,
+            'current_count': len(after),
+            'target': exp.get('target_goal_min'),
+            'events': events,
+            'line_id': line_id,
+            'step': target_step}
 
 @app.route("/")
 def dashboard():

@@ -267,6 +267,8 @@ WHERE r.recorded_at IS NOT NULL
   AND (r.superseded IS NULL OR r.superseded = 0)
 GROUP BY r.id;
 
+-- A73: the line filter is the fix. Matching step_name alone pulled every
+-- line's changeovers of that name into one experiment's trend.
 CREATE VIEW IF NOT EXISTS v_pdca_trend AS
 SELECT e.id AS experiment_id, e.pdca_id, e.title,
        date(ev.started_at) AS day,
@@ -277,6 +279,7 @@ JOIN co_steps_v2 s ON s.step_name = e.target_step_name
 JOIN co_event_steps es ON es.step_id = s.id
 JOIN co_events ev ON ev.id = es.event_id
 WHERE e.target_step_name IS NOT NULL
+  AND ev.line_id = e.line_id
   AND ev.started_at IS NOT NULL
 GROUP BY e.id, e.pdca_id, e.title, date(ev.started_at);
 """
