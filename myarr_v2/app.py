@@ -1305,24 +1305,48 @@ def floor_view():
                     msg = f"Job {job_number} not found."
                 else:
                     now = datetime.now()
-                    conn.execute("""
-                        INSERT INTO hourly_runs
-                        (job_id, line_id, sku_id, shift, period, recorded_at,
-                         units_filled, scrap_units, duration_min, notes,
-                         source, user_id)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'floor', ?)
-                    """, (job["id"], line_id, job["sku_id"],
-                          _current_shift(conn, now), period, now.isoformat(),
-                          units, scrap, minutes, notes, operator_id))
-                    conn.commit()
-                    who = ""
-                    if operator_id:
-                        u = conn.execute("SELECT name FROM users WHERE id=?",
-                                         (operator_id,)).fetchone()
-                        if u:
-                            who = " by " + u[0]
-                    msg = (f"Logged {period} for {job_number}: {units:,} units, "
-                           f"{scrap} scrap, {minutes} min{who}.")
+                    # A57, agreed 2026-11-25. There is no unique index on
+                    # (job_id, period) and this route inserted unconditionally,
+                    # so a second tap for the same hour doubled the units in
+                    # every total while the period-keyed pages went on showing
+                    # one row: the database doubled and the screen looked fine.
+                    # Refusing, rather than superseding, because a second tap is
+                    # a mistake far more often than a correction, and a
+                    # correction already has its own path through 'relog'.
+                    dupe = conn.execute("""
+                        SELECT units_filled, duration_min, recorded_at
+                        FROM hourly_runs
+                        WHERE job_id = ? AND period = ?
+                          AND date(recorded_at) = date(?)
+                          AND (superseded IS NULL OR superseded = 0)
+                        ORDER BY id DESC LIMIT 1
+                    """, (job["id"], period, now.isoformat())).fetchone()
+                    if dupe:
+                        msg = (f"{period} is already logged for {job_number} "
+                               f"({dupe['units_filled']:,} units, "
+                               f"{dupe['duration_min']} min at "
+                               f"{str(dupe['recorded_at'])[11:16]}). "
+                               f"Not recorded again. To correct an hour, use: "
+                               f"relog job {job_number} hour {period[1:]}.")
+                    else:
+                        conn.execute("""
+                            INSERT INTO hourly_runs
+                            (job_id, line_id, sku_id, shift, period, recorded_at,
+                             units_filled, scrap_units, duration_min, notes,
+                             source, user_id)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'floor', ?)
+                        """, (job["id"], line_id, job["sku_id"],
+                              _current_shift(conn, now), period, now.isoformat(),
+                              units, scrap, minutes, notes, operator_id))
+                        conn.commit()
+                        who = ""
+                        if operator_id:
+                            u = conn.execute("SELECT name FROM users WHERE id=?",
+                                             (operator_id,)).fetchone()
+                            if u:
+                                who = " by " + u[0]
+                        msg = (f"Logged {period} for {job_number}: {units:,} units, "
+                               f"{scrap} scrap, {minutes} min{who}.")
                     selected_line = line_id
         except Exception as e:
             msg = f"Error: {e}"
