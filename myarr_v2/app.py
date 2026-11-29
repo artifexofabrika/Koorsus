@@ -1442,7 +1442,12 @@ def floor_view():
                 card["job_number"] = job["job_number"]
                 card["sku_description"] = job["sku_description"]
                 last = conn.execute(
-                    "SELECT MAX(period) as p FROM hourly_runs WHERE job_id = ? AND date(recorded_at) = date('now')",
+                    # A71: MAX(period) is a string comparison, so 'H9' beats
+                    # 'H10' and the tablet offered H10 a second time on any
+                    # shift longer than nine hours. Order by the number.
+                    "SELECT period AS p FROM hourly_runs WHERE job_id = ? "
+                    "AND date(recorded_at) = date('now') AND period GLOB 'H[0-9]*' "
+                    "ORDER BY CAST(substr(period, 2) AS INTEGER) DESC LIMIT 1",
                     (job["id"],)
                 ).fetchone()
                 if last and last["p"] and last["p"].startswith("H"):

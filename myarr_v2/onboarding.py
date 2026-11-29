@@ -1,6 +1,7 @@
 """Myarra onboarding. Stage 1: download templates. Stage 2: full upload with resolution."""
 import io
 import csv
+from datetime import datetime
 
 
 TEMPLATES = {
@@ -179,6 +180,30 @@ def resolve_procedure(conn, line_id, from_sku_id, to_sku_id):
         (line_id, from_sku_id, to_sku_id)
     ).fetchone()
     return r[0] if r else None
+
+
+def _iso_datetime(value):
+    """(iso_text, error) for a schedule column.
+
+    A79, agreed 2026-11-29. scheduled_start and scheduled_end were stored exactly
+    as the CSV spelled them. A date Excel wrote as 11/4/2026 was accepted, and
+    the failure only surfaced later in scheduled_window, which reports "scheduled
+    window is not a date" and quietly disables the variance gate for that job --
+    no error at import, no error on the floor, and a gate that never fires.
+
+    Only ISO 8601 is accepted, deliberately. 11/4/2026 is the fourth of November
+    to one plant and the eleventh of April to another, and guessing wrong
+    mis-dates a work order with no way for anyone to notice.
+    """
+    if value is None or str(value).strip() == '':
+        return None, None
+    text = str(value).strip()
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:
+        return None, ("is not an ISO 8601 date: %r "
+                      "(expected e.g. 2026-11-04T07:00:00)" % text)
+    return text, None
 
 
 def _int_or_none(v):
@@ -432,8 +457,14 @@ def _ingest_jobs(conn, rows, errors):
         pn = row.get('sku_part_number', '').strip()
         lid = _int_or_none(row.get('line_id'))
         tq = _int_or_none(row.get('target_quantity'))
-        ss = row.get('scheduled_start', '').strip() or None
-        se = row.get('scheduled_end', '').strip() or None
+        ss, ss_err = _iso_datetime(row.get('scheduled_start'))
+        se, se_err = _iso_datetime(row.get('scheduled_end'))
+        if ss_err:
+            errors.append({'line': idx, 'message': 'scheduled_start ' + ss_err})
+            continue
+        if se_err:
+            errors.append({'line': idx, 'message': 'scheduled_end ' + se_err})
+            continue
         if not jn:
             errors.append({'line': idx, 'message': 'missing job_number'}); continue
         if not pn:
