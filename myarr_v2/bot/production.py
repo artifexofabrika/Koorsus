@@ -199,6 +199,22 @@ def _write_record(conn, s, job, hour, mins, units, scrap, dts, gap_min, user, ra
     s.set('shift_hour', hour + 1)
     s.set('pending_text', None)
     s.set('state', 'idle')
+    # A58, agreed 2026-11-25. start_offset is the minutes into the hour the job
+    # started, and it describes exactly one hour: the hour it started in. It was
+    # set at start, read here, and cleared nowhere, so every later one-shot
+    # 'running' in the same session was measured as a partial hour as well. An
+    # operator who started at +45 recorded 15 minutes for hour 5 -- correct --
+    # and then 15 minutes for hour 6, 7 and 8, with expected units, gap and
+    # unaccounted minutes all computed against the short hour.
+    #
+    # Cleared after the write rather than before it, so a refused or failed hour
+    # does not lose the offset the operator will need when they retry.
+    #
+    # Residual, recorded rather than hidden: an offset also goes stale if the
+    # partial first hour is never logged at all. Fixing that needs the offset to
+    # carry the hour it belongs to, which is a new session field and a separate
+    # change.
+    s.set('start_offset', None)
     s.save()
     return _summarize(conn, job, hour, units, scrap, mins, jh_start, jh_end,
                       gap_min, user=user, dts=dts, rate=rate)
