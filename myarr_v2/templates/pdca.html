@@ -17,21 +17,7 @@
         <p style="color:var(--muted);font-size:0.8rem;margin-bottom:1rem;font-style:italic">"{{ c.hypothesis }}"</p>
         {% endif %}
 
-        <!-- Visual Chart -->
-        <div style="margin: 1.5rem 0; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; flex-grow: 1;">
-          <div style="display: flex; align-items: flex-end; gap: 3px; height: 60px;">
-            {% for e in c.events %}
-              {% set height = (e.value / (c.standard_min or 60)) * 100 %}
-              {% if height > 100 %}{% set height = 100 %}{% endif %}
-              {% set is_exp = e.date >= (c.start_date or '1900-01-01') %}
-              <div style="flex: 1; height: {{ height }}%; background: {% if is_exp %}var(--success){% else %}var(--danger){% endif %}; border-radius: 2px 2px 0 0;" title="{{ e.date }}: {{ e.value }}m"></div>
-            {% endfor %}
-          </div>
-          <div style="display: flex; justify-content: space-between; font-size: 0.65rem; color: var(--muted); margin-top: 0.3rem;">
-            <span>Start (Baseline)</span>
-            <span>Experiment Start</span>
-          </div>
-        </div>
+        {% with chart = c.chart %}{% include "_trend_chart.html" %}{% endwith %}
 
         <div style="display:flex;justify-content:space-between;border-top:1px solid var(--border);padding-top:1rem;margin-top:auto;font-size:.85rem">
           <div style="text-align:center"><span style="display:block;color:var(--muted);font-size:.65rem;text-transform:uppercase;">Standard</span><div style="font-weight:bold;font-size:1.1rem;color:var(--accent)">{% if c.standard_min %}{{ '%.0f'|format(c.standard_min) }}m{% else %}N/A{% endif %}</div></div>

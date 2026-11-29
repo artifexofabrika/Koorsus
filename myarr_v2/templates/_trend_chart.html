@@ -1,0 +1,33 @@
+{# A74: one chart, drawn from trend.events, with the reference lines it needs.
+   Receives `chart` from _trend_chart() in app.py. #}
+{% if chart %}
+<svg viewBox="0 0 {{ chart.w }} {{ chart.h }}" preserveAspectRatio="none"
+     style="width:100%;height:auto;max-height:260px;display:block;background:var(--card-bg);border:1px solid var(--border);border-radius:6px;">
+  <line x1="{{ chart.left }}" y1="{{ chart.bottom }}" x2="{{ chart.right }}" y2="{{ chart.bottom }}"
+        stroke="var(--border)" stroke-width="1"/>
+  {% if chart.baseline_y is not none %}
+  <line x1="{{ chart.left }}" y1="{{ chart.baseline_y }}" x2="{{ chart.right }}" y2="{{ chart.baseline_y }}"
+        stroke="var(--danger)" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <text x="{{ chart.left + 6 }}" y="{{ chart.baseline_y - 6 }}" fill="var(--danger)" font-size="12">baseline</text>
+  {% endif %}
+  {% if chart.target_y is not none %}
+  <line x1="{{ chart.left }}" y1="{{ chart.target_y }}" x2="{{ chart.right }}" y2="{{ chart.target_y }}"
+        stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="2 5"/>
+  <text x="{{ chart.left + 6 }}" y="{{ chart.target_y - 6 }}" fill="var(--accent)" font-size="12">target</text>
+  {% endif %}
+  <polyline points="{{ chart.points }}" fill="none" stroke="var(--accent)" stroke-width="2"/>
+  {% for d in chart.dots %}<circle cx="{{ d.x }}" cy="{{ d.y }}" r="2.4" fill="var(--accent)"/>{% endfor %}
+  <text x="{{ chart.left }}" y="{{ chart.h - 9 }}" fill="var(--muted)" font-size="12">{{ chart.first }}</text>
+  <text x="{{ chart.right }}" y="{{ chart.h - 9 }}" fill="var(--muted)" font-size="12" text-anchor="end">{{ chart.last }}</text>
+  <text x="4" y="{{ chart.top + 6 }}" fill="var(--muted)" font-size="11">{{ chart.hi }}m</text>
+  <text x="4" y="{{ chart.bottom }}" fill="var(--muted)" font-size="11">{{ chart.lo }}m</text>
+</svg>
+<div style="font-size:.75rem;color:var(--muted);margin:.25rem 0 0;">
+  {{ chart.n }} changeovers on this line, {{ chart.before_n }} of them before the change.
+  Baseline is the last run before it; the dotted line is the target.
+</div>
+{% else %}
+<div style="font-size:.8rem;color:var(--muted);border:1px dashed var(--border);border-radius:6px;padding:.75rem;">
+  Fewer than two changeovers on this line, so there is no series to draw yet.
+</div>
+{% endif %}

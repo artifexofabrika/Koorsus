@@ -204,6 +204,54 @@ def _compute_trend(conn, exp):
             'line_id': line_id,
             'step': target_step}
 
+
+def _trend_chart(trend, width=900, height=260):
+    """Geometry for the changeover series, computed here so the template is dumb.
+
+    A74, agreed 2026-11-29. The board's own bar chart scaled each card against
+    its standard, drew no baseline and no target, and had no axis, so it showed
+    movement without anything to measure it against. This draws the series the
+    owner described: every changeover in order, with the last run before the
+    change and the target as reference lines.
+    """
+    events = trend.get('events') or []
+    if len(events) < 2:
+        return None
+    values = [e['value'] for e in events]
+    refs = [v for v in (trend.get('baseline'), trend.get('target'))
+            if isinstance(v, (int, float))]
+    lo = min(values + refs)
+    hi = max(values + refs)
+    if hi <= lo:
+        hi = lo + 1.0
+    pad = (hi - lo) * 0.12
+    lo, hi = lo - pad, hi + pad
+    left, right, top, bottom = 54, width - 14, 14, height - 30
+    span_x = (right - left) / float(len(values) - 1)
+
+    def x(i):
+        return left + i * span_x
+
+    def y(v):
+        return top + (hi - v) * (bottom - top) / (hi - lo)
+
+    return {
+        'w': width, 'h': height, 'left': left, 'right': right,
+        'top': top, 'bottom': bottom,
+        'points': ' '.join('%.1f,%.1f' % (x(i), y(v)) for i, v in enumerate(values)),
+        'dots': [{'x': round(x(i), 1), 'y': round(y(v), 1)}
+                 for i, v in enumerate(values)],
+        'baseline_y': round(y(trend['baseline']), 1)
+                      if isinstance(trend.get('baseline'), (int, float)) else None,
+        'target_y': round(y(trend['target']), 1)
+                    if isinstance(trend.get('target'), (int, float)) else None,
+        'lo': round(lo, 1), 'hi': round(hi, 1),
+        'first': events[0]['date'], 'last': events[-1]['date'],
+        'n': len(values),
+        'before_n': trend.get('baseline_count') or 0,
+    }
+
+
 @app.route("/")
 def dashboard():
     conn = get_db_connection()
@@ -653,6 +701,7 @@ def pdca_view():
         e_dict['baseline_avg'] = trend['baseline']
         e_dict['current_avg'] = trend['current']
         e_dict['events'] = trend['events']
+        e_dict['chart'] = _trend_chart(trend)
         e_dict['priority_total'] = _priority_total(e_dict)
         
         dept = e["department"] or "Production"
@@ -689,7 +738,8 @@ def pdca_detail(exp_id):
     conn.close()
     return render_template("a3.html", ex=ex, actions=actions,
                            priority_total=_priority_total(ex),
-                           trend=trend, fishbone=fishbone,
+                           trend=trend, chart=_trend_chart(trend),
+                           fishbone=fishbone,
                            fishbone_categories=FISHBONE_CATEGORIES,
                            fishbone_max=FISHBONE_MAX_PER_CATEGORY)
 
