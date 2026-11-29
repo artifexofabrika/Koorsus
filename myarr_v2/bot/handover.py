@@ -12,6 +12,7 @@ import re
 from datetime import datetime
 
 from . import db
+from . import jobs as jobs_mod
 from parsers import parse_job_number
 
 
@@ -99,6 +100,20 @@ def h_takeover(conn, s, text, user):
         return "Which job are you taking over? Say: 'taking over job WO-2026-001'."
     if not job:
         return "Job not found."
+
+    # A63, agreed 2026-11-29. Taking over a job put the line into production on
+    # it without asking whether that job could run at all. A completed job was
+    # reopened with no reason recorded, and a line already running something
+    # else was reassigned, closing that job's open event and leaving it
+    # status='running' with no event -- the same divergence A59 fixed on the
+    # record path.
+    #
+    # The check comes before the handover record is read, because taking over
+    # marks the notes as taken. A refusal must not consume a handover the next
+    # operator still needs to read.
+    _refusal = jobs_mod.check_start(conn, job, line_id=job['line_id'])
+    if _refusal:
+        return _refusal
 
     open_h = conn.execute(
         "SELECT * FROM shift_handovers WHERE job_id=? AND taken_at IS NULL "
