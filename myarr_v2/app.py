@@ -432,15 +432,30 @@ def job_detail(job_number):
         SELECT r.id, r.period, r.units_filled, r.scrap_units, r.duration_min, r.line_id,
                r.shift, r.recorded_at, j.sku_id, r.notes
         FROM hourly_runs r JOIN jobs j ON r.job_id = j.id
-        WHERE r.job_id = ? ORDER BY r.recorded_at, r.period
+        WHERE r.job_id = ? AND (r.superseded IS NULL OR r.superseded = 0)
+        ORDER BY r.recorded_at, r.period
     """, (job['id'],)).fetchall()
-    existing = {r['period']: dict(r) for r in runs}
+    # A56, agreed 2026-11-25. A job that runs across more than one day repeats
+    # H1..H8, and a period-only key kept whichever row came last, so the grid
+    # showed one day while the totals counted a fraction of the job: 123 of 579
+    # jobs in the home dataset span more than one day. Key by day, show the last
+    # day the job ran, and take the totals from the job as a whole. A81 rides
+    # here because the totals query was being rewritten anyway: the old SELECT
+    # had no superseded filter, so a relogged hour was still counted.
+    by_day = {}
+    for _r in runs:
+        _d = str(_r["recorded_at"] or "")[:10]
+        by_day.setdefault(_d, {})[_r["period"]] = dict(_r)
+    days = sorted(by_day)
+    grid_date = days[-1] if days else None
+    existing = by_day[grid_date] if grid_date else {}
+    grid_rows = list(existing.values())
     
-    if runs:
-        shift = runs[0]['shift'] or '1'
+    if grid_rows:
+        shift = grid_rows[0]['shift'] or '1'
         shift_h = int(shift) if str(shift).isdigit() else 1
         shift_start = _shift_start_hour(conn, shift_h)
-        sample_sku = runs[0]['sku_id']
+        sample_sku = grid_rows[0]['sku_id']
     else:
         shift_h = 1
         shift_start = 7
@@ -512,17 +527,31 @@ def job_detail(job_number):
             'has_data': has,
         })
 
+    # A56: the footer covers the whole job, not the day the grid shows.
+    _tot = conn.execute("""
+        SELECT COALESCE(SUM(units_filled), 0) AS u,
+               COALESCE(SUM(scrap_units), 0) AS s,
+               COALESCE(SUM(duration_min), 0) AS m
+        FROM hourly_runs
+        WHERE job_id = ? AND (superseded IS NULL OR superseded = 0)
+    """, (job['id'],)).fetchone()
+    total_actual = int(_tot['u'])
+    total_scrap = int(_tot['s'])
+    total_run_min = int(_tot['m'])
     conn.close()
-    if not bpm:
-        total_target = None
-        total_gap = None
-    p2p = round((total_actual / total_target * 100), 1) if total_target else None
+    expected_total = (bpm * total_run_min / 60.0) if bpm else None
+    total_target = int(expected_total) if expected_total is not None else None
+    total_gap = None
+    if bpm and expected_total is not None:
+        total_gap = round((expected_total - total_actual) / (bpm / 60.0), 1)
+    p2p = round((total_actual / expected_total * 100), 1) if expected_total else None
     ftq = round(((total_actual - total_scrap) / total_actual * 100), 1) if total_actual else 0
     cp = job['case_pack'] or 1
 
     return render_template("job_detail.html", job=job, rows=rows, total_target=total_target,
                            total_actual=total_actual, total_scrap=total_scrap, total_gap=total_gap,
                            p2p=p2p, ftq=ftq, takt_time=takt_time, target_per_hour=target_per_hour,
+                           grid_date=grid_date, day_count=len(days),
                            cases=int(total_actual // cp), tgt_cases=int(job['target_quantity'] // cp),
                            pct=(total_actual / job['target_quantity'] * 100) if job['target_quantity'] else 0)
 

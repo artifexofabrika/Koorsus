@@ -52,6 +52,11 @@
         </div>
     </div>
 
+    {% if day_count and day_count > 1 %}
+    <div style="font-size: .95rem; color: #555; margin: 0 0 .6rem;">
+        Hours below are {{ grid_date }}, the last day this job ran. The totals cover all {{ day_count }} days.
+    </div>
+    {% endif %}
     <table class="board-table">
         <thead>
             <tr>
