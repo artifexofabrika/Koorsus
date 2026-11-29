@@ -46,7 +46,7 @@
     <td style="text-align:right; color: var(--muted);">{{ '{:,}'.format(r.tgt_cases) }}</td>
     <td style="text-align:right;" class="bad">{{ '{:,}'.format(r.scrap_cases) }}</td>
     <td style="text-align:right;" class="{{ 'good' if r.variance >= 0 else 'bad' }}">{{ '{:+,}'.format(r.variance) }}</td>
-    <td style="text-align:right;">{{ '%.1f'|format(r.perf) }}%</td>
+    <td style="text-align:right;">{% if r.perf is none %}<span style="color: var(--muted);">unknown</span>{% else %}{{ '%.1f'|format(r.perf) }}%{% endif %}</td>
     <td><span class="pill {{ 'pass' if r.status == 'running' else ('warn' if r.status == 'paused' else 'flag') }}">{{ r.status|upper }}</span></td>
   </tr>
   {% endfor %}

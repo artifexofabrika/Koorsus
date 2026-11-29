@@ -305,7 +305,9 @@ def reconciliation():
         r['cases'] = int(units // cp)
         r['tgt_cases'] = int(tgt // cp)
         r['variance'] = r['cases'] - r['tgt_cases']
-        r['perf'] = (units / tgt * 100) if tgt else 0
+        # A67's companion: the Progress column said 0% when the job had no
+        # target, which reads as total failure rather than as unknown.
+        r['perf'] = (units / tgt * 100) if tgt else None
         r['scrap_cases'] = int((r['scrap_units'] or 0) // cp)
         r['shift_display'] = (f"S{r['shift_min']}" if r['shift_min'] == r['shift_max']
                               else f"S{r['shift_min']}-S{r['shift_max']}")

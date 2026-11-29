@@ -34,6 +34,12 @@ a total is unknown instead of presenting a partial sum as a whole.
 """
 from db import get_db_connection
 
+# A75, agreed 2026-11-29. v_oee_by_line_day multiplied each run's minutes by
+# COALESCE(ideal_rate, 0), so an hour with no rate added its minutes to
+# production_min and nothing to expected_units: performance came out inflated
+# and the view had no way to say so. rated_min and unrated_min now travel with
+# the row, the way A50 taught v_unaccounted_minutes_by_run to, and any consumer
+# that wants a rate-derived ratio must check unrated_min first.
 V_OEE = """
 CREATE VIEW v_oee_by_line_day AS
 WITH
@@ -51,7 +57,11 @@ prod AS (
            SUM(r.duration_min) AS production_min,
            SUM(r.units_filled) AS actual_units,
            SUM(COALESCE(r.scrap_units, 0)) AS scrap_units,
-           SUM(r.duration_min * COALESCE(lsr.ideal_rate, 0) / 60.0) AS expected_units
+           SUM(r.duration_min * COALESCE(lsr.ideal_rate, 0) / 60.0) AS expected_units,
+           SUM(CASE WHEN COALESCE(lsr.ideal_rate, 0) > 0
+                    THEN r.duration_min ELSE 0 END) AS rated_min,
+           SUM(CASE WHEN COALESCE(lsr.ideal_rate, 0) > 0
+                    THEN 0 ELSE r.duration_min END) AS unrated_min
     FROM hourly_runs r
     LEFT JOIN jobs j ON j.id = r.job_id
     LEFT JOIN line_sku_rates lsr
@@ -95,7 +105,9 @@ SELECT
     0                                  AS unscheduled_min,
     COALESCE(p.actual_units, 0)        AS actual_units,
     COALESCE(p.scrap_units, 0)         AS scrap_units,
-    COALESCE(p.expected_units, 0)      AS expected_units
+    COALESCE(p.expected_units, 0)      AS expected_units,
+    COALESCE(p.rated_min, 0)           AS rated_min,
+    COALESCE(p.unrated_min, 0)         AS unrated_min
 FROM line_days ld
 LEFT JOIN prod p ON p.line_id = ld.line_id AND p.day = ld.day
 LEFT JOIN co c   ON c.line_id = ld.line_id AND c.day = ld.day
@@ -109,7 +121,7 @@ SELECT line_id, day,
        production_min + changeover_min + idle_min + unscheduled_min AS operator_available_min,
        production_min, changeover_min, unplanned_maint_min,
        idle_min, unscheduled_min,
-       actual_units, expected_units, scrap_units
+       actual_units, expected_units, scrap_units, rated_min, unrated_min
 FROM v_oee_by_line_day
 """
 
@@ -117,12 +129,15 @@ V_STAGE_C = """
 CREATE VIEW IF NOT EXISTS v_oee_summary AS
 SELECT line_id, day,
        production_min, changeover_min, unplanned_maint_min, idle_min, unscheduled_min, actual_units, expected_units, scrap_units,
+       rated_min, unrated_min,
        ROUND(production_min / NULLIF(production_min + changeover_min + unplanned_maint_min + idle_min + unscheduled_min, 0), 3) AS availability,
-       ROUND(actual_units / NULLIF(expected_units, 0), 3) AS performance,
+       CASE WHEN unrated_min > 0 THEN NULL
+            ELSE ROUND(actual_units / NULLIF(expected_units, 0), 3) END AS performance,
        ROUND((actual_units - scrap_units) / NULLIF(actual_units, 0), 3) AS quality,
-       ROUND((production_min / NULLIF(production_min + changeover_min + unplanned_maint_min + idle_min + unscheduled_min, 0)) *
-             (actual_units / NULLIF(expected_units, 0)) *
-             ((actual_units - scrap_units) / NULLIF(actual_units, 0)), 3) AS oee
+       CASE WHEN unrated_min > 0 THEN NULL
+            ELSE ROUND((production_min / NULLIF(production_min + changeover_min + unplanned_maint_min + idle_min + unscheduled_min, 0)) *
+                  (actual_units / NULLIF(expected_units, 0)) *
+                  ((actual_units - scrap_units) / NULLIF(actual_units, 0)), 3) END AS oee
 FROM v_oee_by_line_day;
 
 
@@ -181,9 +196,13 @@ WITH per_run AS (
 )
 SELECT line_id, day,
        SUM(duration_min) AS scheduled_prod_min,
+       SUM(CASE WHEN gap_min IS NOT NULL THEN duration_min ELSE 0 END) AS rated_min,
+       SUM(CASE WHEN gap_min IS NOT NULL THEN 0 ELSE duration_min END) AS unrated_min,
        ROUND(SUM(gap_min), 1) AS unaccounted_min,
-       CASE WHEN SUM(duration_min) > 0
-            THEN ROUND(SUM(gap_min)/SUM(duration_min), 3) ELSE NULL END AS unaccounted_pct
+       CASE WHEN SUM(CASE WHEN gap_min IS NOT NULL THEN duration_min ELSE 0 END) > 0
+            THEN ROUND(SUM(gap_min) /
+                       SUM(CASE WHEN gap_min IS NOT NULL THEN duration_min ELSE 0 END), 3)
+            ELSE NULL END AS unaccounted_pct
 FROM per_run
 GROUP BY line_id, day;
 
