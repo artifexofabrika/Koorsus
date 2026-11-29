@@ -33,6 +33,7 @@ import json
 import re
 
 from . import db
+from . import jobs as jobs_mod
 from .shift import current_shift_code
 from parsers import parse_job_number, parse_hour, parse_bottles, parse_downtime
 
@@ -330,6 +331,20 @@ def h_record_hour(conn, s, text, user, force=False, _is_continuation=False):
     if _status == 'paused':
         return (job['job_number'] + ' is paused. Say resume '
                 + job['job_number'] + ' before logging production.')
+
+    # A59, agreed 2026-11-29. h_running_job refuses when the line is already
+    # running a different job; this path did not. Give it an explicit job number
+    # and it wrote the hour against that job, transitioned the line to it, and
+    # closed the open event of whatever was really running -- which then kept
+    # status='running' with no event at all. The spine and jobs.status diverged
+    # and nothing said so.
+    #
+    # check_start is the function the docstring already describes as shared by
+    # the bot and the /floor page. This is the third caller it was missing.
+    _refusal = jobs_mod.check_start(
+        conn, job, line_id=db.derive_line(conn, job, s, user))
+    if _refusal:
+        return _refusal
 
     # 2. Resolve hour
     hour = parse_hour(text)
