@@ -41,7 +41,14 @@ def _log_bom_changes(conn, co_id, from_sku, to_sku):
               for r in conn.execute(
                   "SELECT component_type_id, component_value FROM sku_bom WHERE sku_id=?",
                   (to_sku,)).fetchall()}
-    for ct_id, from_val in from_bom.items():
+    # A69, agreed 2026-11-29. This walked the source BOM only, so a component
+    # that has to be ADDED during the changeover -- on the new SKU and not on
+    # the old one -- produced no row at all. The one change the operator most
+    # needs telling about was the one the record could not hold.
+    # The union of both sides now, with NULL where a side has nothing; the
+    # changeover page already renders a missing side as '-'.
+    for ct_id in sorted(set(from_bom) | set(to_bom)):
+        from_val = from_bom.get(ct_id)
         to_val = to_bom.get(ct_id)
         if to_val != from_val:
             conn.execute(
