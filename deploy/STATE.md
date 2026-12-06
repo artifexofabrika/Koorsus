@@ -22,6 +22,36 @@ Seven units on 192.168.100.2. The product is the first four.
     koorsus.service          5000  legacy Koorsus, kept for a Telegram bot
     email-agent.service            Koorsus extra, not part of a plant unit
 
+## How the unit is reached, 2026-11-29
+
+This section exists because its absence produced a wrong answer. An instance
+reading this repository on 2026-11-29 checked for tunnel tooling, found none, and
+reported that the appliance could not be reached by anyone. It can. Nothing in
+the repository, the units, the installer or this document mentioned Tailscale, so
+the record and the box disagreed and the record was the one believed.
+
+    tailscaled                   active, tailnet artifexofabrika@
+    tailscale0                   100.89.175.47/32
+    koorsus.tail42bd57.ts.net    the machine's name on that network
+
+The network is the plant's, not ours. Either the plant's IT department adds the
+unit to their tailnet, or we set it up with them and hand over administration.
+The plant can withdraw access at any moment and the appliance carries on running.
+deploy/TAILNET.md is the procedure and says what offboarding removes.
+
+Telegram is not that path. The bot polls api.telegram.org outbound; it is how the
+system is demonstrated and how plant-bound or off-site events reach a phone. The
+shop floor uses the PWA on the plant's own network.
+
+"Offline by design" is not an accurate description of a unit holding a tailnet
+address and polling Telegram. "Local-first, with no cloud dependency for
+inference" is, and it is the sentence to use with a plant's IT department.
+
+Certificates: still the mkcert development pair, at the paths appliance.env
+names. Switching to a certificate issued by the tailnet is agreed and pending;
+until it is done, a tablet that has never seen the certificate shows a warning
+before the PWA installs.
+
 ## 2026-11-22, the floor start action
 
 The tablet can start a job. It cannot end one.

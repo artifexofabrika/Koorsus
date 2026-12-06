@@ -59,6 +59,13 @@ if [ "$MODE" = "appliance" ]; then
   [ -f "$REPO/myarr_v2/myarra_settings.py" ] || die "$REPO/myarr_v2/myarra_settings.py not found"
   [ -f "$REPO/myarr_v2/requirements.txt" ] || die "$REPO/myarr_v2/requirements.txt not found"
   log "OK    myarra : $REPO"
+  # The support path. Not a nicety: without it nobody can reach the unit, and
+  # nothing else in this script or in the backup manifest would notice it had
+  # gone. It was in that state for weeks on the reference appliance.
+  command -v tailscale >/dev/null || die "tailscale is not installed: see deploy/TAILNET.md"
+  systemctl is-active --quiet tailscaled || die "tailscaled is not running: see deploy/TAILNET.md"
+  tailscale status >/dev/null 2>&1 || die "tailscale is not logged in to a tailnet: see deploy/TAILNET.md"
+  log "OK    tailnet: $(tailscale status 2>/dev/null | head -1 | awk '{print $1, $2}')"
   PAIRS="myarra koorsus"
 else
   PAIRS="koorsus"

@@ -1,4 +1,11 @@
 # Appliance state manifest. TYPE:OWNER:PATH. Excluded: all arkiv_* paths, legacy /mnt/lake/index, chroma.sqlite3, *.bak, metrics.db, demo_beverage.db.
+# TLS certificates are listed here, but a restored certificate is a stale one.
+# Re-issue after any restore: the tailnet issues its own (deploy/TAILNET.md), and
+# the mkcert pair is regenerated with mkcert.
+# tailscaled is a dependency of the support path and is deliberately NOT an
+# artifact: it is installed by the OS and joined per site. After a restore onto
+# bare hardware the unit must be re-joined to the plant's tailnet, or nobody can
+# reach it. install.sh refuses to install without it.
 SQLITE:myarra:/mnt/lake/myarra.db
 DIR:koorsus:/mnt/lake/koorsus_index
 SQLITE:koorsus:/mnt/lake/koorsus_users.db
