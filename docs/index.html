@@ -39,10 +39,19 @@ footer { text-align: center; padding: 2.5rem 1.5rem 3rem; color: #777; font-size
 footer a { color: #c0a878; text-decoration: none; }
 .workshop { color: #666; font-size: 0.78rem; max-width: 620px; margin: 1.25rem auto 0; }
 .workshop a { color: #8a8a8a; }
+.topnav { display: flex; justify-content: center; align-items: center; gap: 1.75rem; padding: 1.1rem 1rem; border-bottom: 1px solid #1e1e1e; flex-wrap: wrap; }
+.topnav a { color: #c0a878; text-decoration: none; font-size: 0.78rem; letter-spacing: 0.16em; text-transform: uppercase; }
+.topnav a:hover { color: #e6d3a3; }
 </style>
 </head>
 <body>
 <div class="page">
+
+<div class="topnav">
+<a href="#what">What I do</a>
+<a href="manufacturing.html">Koorsus and Myarra</a>
+<a href="#request">Request a diagnostic</a>
+</div>
 
 <div class="hero">
 <div class="eyebrow">Artifexo Fabrika &middot; Columbus, Ohio</div>
@@ -53,7 +62,7 @@ footer a { color: #c0a878; text-decoration: none; }
 <a class="btn" href="#request">Request a diagnostic</a>
 <a class="btn ghost" href="#what">See what the day covers</a>
 </div>
-<p style="margin-top:1.25rem;font-size:0.9rem;">The two instruments I leave behind: <a href="manufacturing.html#instruments" style="color:#c0a878;">Koorsus and Myarra &rarr;</a></p>
+<p style="margin-top:1.5rem;font-size:0.9rem;">The two instruments I leave behind: <a href="manufacturing.html" style="color:#c0a878;font-weight:bold;">Koorsus and Myarra &rarr;</a></p>
 </div>
 
 <div class="section" id="what">
@@ -88,7 +97,12 @@ footer a { color: #c0a878; text-decoration: none; }
 <div class="section narrow">
 <h2>What stays behind</h2>
 <p>The day ends in a written plan. What keeps it true afterwards is a small appliance on your own network, running two systems I built. <strong>Koorsus</strong> answers questions from your SOPs and manuals, with the source cited, and refuses when the answer is not in there. <strong>Myarra</strong> captures what happens on the floor, by voice, and shows you the unaccounted minutes the same day.</p>
-<p>I built both because they were the appliance I did not have when I was the one running the plant. You own the hardware. No subscription. <a href="manufacturing.html#instruments">How the instruments work &rarr;</a></p>
+<p>I built both because they were the appliance I did not have when I was the one running the plant. You own the hardware. No subscription.</p>
+<div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;margin-top:1.75rem;">
+<a href="manufacturing.html"><img src="02-koorsus.png" alt="Koorsus answering a question with the source cited" style="display:block;width:300px;border-radius:6px;border:1px solid #333;"></a>
+<a href="manufacturing.html"><img src="01-dashboard.png" alt="Myarra showing one line, hour by hour" style="display:block;width:300px;border-radius:6px;border:1px solid #333;"></a>
+</div>
+<p style="margin-top:1.75rem;"><a class="btn ghost" href="manufacturing.html">See how the instruments work</a></p>
 </div>
 
 <div class="contact" id="request">
